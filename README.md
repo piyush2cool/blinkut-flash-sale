@@ -1,6 +1,6 @@
 # Blinkut Flash Sale
 
-Java 17 / Spring Boot implementation of the zero-oversell festival flash-sale
+Java / Spring Boot implementation of the zero-oversell festival flash-sale
 brief. It uses seven independently configured service roles, PostgreSQL, Redpanda
 (Kafka API), and Redis. The gateway exposes the client contract; inventory
 owns stock and TTL reservations; checkout runs the payment saga; catalog
