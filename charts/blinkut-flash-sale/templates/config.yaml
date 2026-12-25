@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "blinkut.fullname" . }}-config
+  labels:
+    {{- include "blinkut.labels" . | nindent 4 }}
+data:
+  DATABASE_URL: {{ .Values.config.databaseUrl | quote }}
+  DATABASE_USER: {{ .Values.config.databaseUser | quote }}
+  KAFKA_BOOTSTRAP_SERVERS: {{ .Values.config.kafkaBootstrapServers | quote }}
+  REDIS_HOST: {{ .Values.config.redisHost | quote }}
+  EVENT_TOPIC: {{ .Values.config.eventTopic | quote }}
+  PROMETHEUS_URL: {{ .Values.config.prometheusUrl | quote }}
+  EVAL_ENABLED: {{ .Values.config.evalEnabled | quote }}
+  INVENTORY_URL: http://inventory-service:8080
+  CHECKOUT_URL: http://checkout-service:8080
+  CATALOG_URL: http://catalog-service:8080
+  GATEWAY_URL: http://api-gateway:8080
+  PAYMENT_TIMEOUT_SECONDS: {{ .Values.config.paymentTimeoutSeconds | quote }}
+  PAYMENT_DELAY_MS: {{ .Values.config.paymentDelayMs | quote }}
+  PAYMENT_FAILURE_RATE: {{ .Values.config.paymentFailureRate | quote }}
+  RATE_LIMIT_PER_SECOND: {{ .Values.config.rateLimitPerSecond | quote }}
+  WAITING_ROOM_LIMIT: {{ .Values.config.waitingRoomLimit | quote }}
+  WRITE_MAX_INFLIGHT: {{ .Values.config.writeMaxInflight | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "blinkut.fullname" . }}-secrets
+  labels:
+    {{- include "blinkut.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  DATABASE_PASSWORD: {{ .Values.secrets.databasePassword | quote }}
+  SERVICE_AUTH_TOKEN: {{ .Values.secrets.serviceAuthToken | quote }}
+  CLIENT_TOKEN_SECRET: {{ .Values.secrets.clientTokenSecret | quote }}
+  PAYMENT_WEBHOOK_SECRET: {{ .Values.secrets.paymentWebhookSecret | quote }}

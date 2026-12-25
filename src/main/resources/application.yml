@@ -1,0 +1,77 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+spring:
+  application:
+    name: blinkut-${APP_ROLE:gateway}
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/blinkut}
+    username: ${DATABASE_USER:blinkut}
+    password: ${DATABASE_PASSWORD:blinkut-dev}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:24}
+      connection-timeout: 2000
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
+    listener:
+      concurrency: ${KAFKA_LISTENER_CONCURRENCY:4}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 500
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 500ms
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  task:
+    scheduling:
+      pool:
+        size: 4
+      thread-name-prefix: blinkut-scheduler-
+management:
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+app:
+  role: ${APP_ROLE:gateway}
+  outbox:
+    enabled: ${OUTBOX_ENABLED:false}
+  service-token: ${SERVICE_AUTH_TOKEN:local-service-token-change-me}
+  client-token-secret: ${CLIENT_TOKEN_SECRET:local-client-secret-change-me}
+  payment-webhook-secret: ${PAYMENT_WEBHOOK_SECRET:replace-with-a-local-webhook-signing-secret}
+  eval-enabled: ${EVAL_ENABLED:false}
+  inventory-url: ${INVENTORY_URL:http://localhost:8081}
+  checkout-url: ${CHECKOUT_URL:http://localhost:8082}
+  catalog-url: ${CATALOG_URL:http://localhost:8083}
+  gateway-url: ${GATEWAY_URL:http://localhost:8080}
+  event-topic: ${EVENT_TOPIC:blinkut.events.v1}
+  prometheus-url: ${PROMETHEUS_URL:http://prometheus:9090}
+  reservation-ttl-seconds: ${RESERVATION_TTL_SECONDS:120}
+  payment-timeout-seconds: ${PAYMENT_TIMEOUT_SECONDS:90}
+  payment-delay-ms: ${PAYMENT_DELAY_MS:1500}
+  payment-failure-rate: ${PAYMENT_FAILURE_RATE:0.08}
+  rate-limit-per-second: ${RATE_LIMIT_PER_SECOND:3500}
+  waiting-room-limit: ${WAITING_ROOM_LIMIT:10000}
+logging:
+  config: classpath:logback-spring.xml

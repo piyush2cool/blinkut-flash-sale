@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/schemas/events-v1.json",
+  "title": "Blinkut event envelope v1",
+  "oneOf": [
+    { "$ref": "#/$defs/inventoryChanged" },
+    { "$ref": "#/$defs/orderCreated" },
+    { "$ref": "#/$defs/orderConfirmed" },
+    { "$ref": "#/$defs/orderCancelled" },
+    { "$ref": "#/$defs/refundRequested" }
+  ],
+  "$defs": {
+    "base": {
+      "type": "object",
+      "required": [
+        "schema_version", "event_id", "event_type", "occurred_at",
+        "aggregate_type", "aggregate_id", "aggregate_sequence",
+        "partition_key", "correlation_id", "payload"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "event_id": { "type": "string", "format": "uuid" },
+        "event_type": { "type": "string" },
+        "occurred_at": { "type": "string", "format": "date-time" },
+        "aggregate_type": { "type": "string" },
+        "aggregate_id": { "type": "string" },
+        "aggregate_sequence": { "type": "integer", "minimum": 1 },
+        "partition_key": { "type": "string" },
+        "correlation_id": { "type": "string" },
+        "payload": { "type": "object" }
+      }
+    },
+    "inventoryChanged": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "event_type": { "const": "InventoryChanged" },
+            "aggregate_type": { "const": "inventory" },
+            "payload": {
+              "type": "object",
+              "required": ["store_id", "product_id", "stock", "reserved", "sold", "available", "updated_at"],
+              "properties": {
+                "store_id": { "type": "string" },
+                "product_id": { "type": "string" },
+                "stock": { "type": "integer", "minimum": 0 },
+                "reserved": { "type": "integer", "minimum": 0 },
+                "sold": { "type": "integer", "minimum": 0 },
+                "available": { "type": "integer", "minimum": 0 },
+                "updated_at": { "type": "string", "format": "date-time" }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "orderCreated": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "event_type": { "const": "OrderCreated" },
+            "aggregate_type": { "const": "order" },
+            "payload": {
+              "type": "object",
+              "required": ["order_id", "reservation_id", "store_id", "product_id", "quantity", "user_id"],
+              "properties": {
+                "order_id": { "type": "string", "format": "uuid" },
+                "reservation_id": { "type": "string", "format": "uuid" },
+                "store_id": { "type": "string" },
+                "product_id": { "type": "string" },
+                "quantity": { "type": "integer", "minimum": 1 },
+                "user_id": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "orderConfirmed": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "event_type": { "const": "OrderConfirmed" },
+            "aggregate_type": { "const": "order" },
+            "payload": {
+              "type": "object",
+              "required": ["order_id", "reservation_id"],
+              "properties": {
+                "order_id": { "type": "string", "format": "uuid" },
+                "reservation_id": { "type": "string", "format": "uuid" }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "orderCancelled": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "event_type": { "const": "OrderCancelled" },
+            "aggregate_type": { "const": "order" },
+            "payload": {
+              "type": "object",
+              "required": ["order_id", "reason"],
+              "properties": {
+                "order_id": { "type": "string", "format": "uuid" },
+                "reason": {
+                  "type": "string",
+                  "enum": ["PAYMENT_FAILED", "PAYMENT_TIMEOUT", "RESERVATION_EXPIRED"]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "refundRequested": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "event_type": { "const": "RefundRequested" },
+            "aggregate_type": { "const": "order" },
+            "payload": {
+              "type": "object",
+              "required": ["order_id", "reason"],
+              "properties": {
+                "order_id": { "type": "string", "format": "uuid" },
+                "reason": {
+                  "type": "string",
+                  "enum": ["late_payment_after_cancellation", "reservation_expired_before_payment"]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

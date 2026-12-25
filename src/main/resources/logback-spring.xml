@@ -1,0 +1,14 @@
+<configuration>
+  <springProperty scope="context" name="applicationName" source="spring.application.name" defaultValue="blinkut"/>
+  <appender name="JSON_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <includeMdcKeyName>correlationId</includeMdcKeyName>
+      <includeMdcKeyName>httpMethod</includeMdcKeyName>
+      <includeMdcKeyName>httpPath</includeMdcKeyName>
+      <customFields>{"service":"${applicationName}"}</customFields>
+    </encoder>
+  </appender>
+  <root level="INFO">
+    <appender-ref ref="JSON_CONSOLE"/>
+  </root>
+</configuration>

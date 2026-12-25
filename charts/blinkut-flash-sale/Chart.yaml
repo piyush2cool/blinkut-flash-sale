@@ -1,0 +1,6 @@
+apiVersion: v2
+name: blinkut-flash-sale
+description: Helm chart for the Blinkut zero-oversell flash sale backend
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

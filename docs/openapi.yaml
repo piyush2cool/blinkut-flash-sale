@@ -1,0 +1,243 @@
+openapi: 3.1.0
+info:
+  title: Blinkut Flash Sale API
+  version: 1.0.0
+  description: Gateway contract for store catalog, reservations, checkout, payment callbacks, and orders.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+paths:
+  /api/stores/{storeId}/products:
+    get:
+      summary: Read the cached catalog projection for a store
+      parameters:
+        - in: path
+          name: storeId
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Eventually consistent products, normally refreshed within seconds
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Product" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/stores/{storeId}/products/{productId}/nearest:
+    get:
+      summary: Bonus - find the nearest store with sufficient available stock
+      parameters:
+        - in: path
+          name: storeId
+          required: true
+          schema: { type: string }
+        - in: path
+          name: productId
+          required: true
+          schema: { type: string }
+        - in: query
+          name: qty
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+      responses:
+        "200": { description: Fulfillment store ranked by Haversine distance (or available stock fallback) }
+        "404": { description: No store has sufficient stock }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/stores/{storeId}/restock-suggestions:
+    get:
+      summary: Bonus - compute restock suggestions from confirmed order velocity
+      parameters:
+        - in: path
+          name: storeId
+          required: true
+          schema: { type: string }
+        - in: query
+          name: window_minutes
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 1440, default: 60 }
+        - in: query
+          name: target_hours
+          required: false
+          schema: { type: number, exclusiveMinimum: 0, maximum: 168, default: 4 }
+      responses:
+        "200": { description: Per-product sales velocity, estimated stockout hours, and suggested restock qty }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/cart/reserve:
+    post:
+      summary: Atomically reserve inventory for the authenticated user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, product_id, qty]
+              properties:
+                store_id: { type: string }
+                product_id: { type: string }
+                qty: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Reservation accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reservation_id]
+                properties:
+                  reservation_id: { type: string, format: uuid }
+        "409": { description: Product has insufficient available stock }
+        "429":
+          description: Waiting room or rate limit rejected the request
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Seconds before retrying
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/checkout:
+    post:
+      summary: Start the payment saga for an active reservation
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reservation_id]
+              properties:
+                reservation_id: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Existing idempotent order or newly accepted order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "400": { description: Missing or invalid idempotency key or reservation ID }
+        "409": { description: Reservation has expired or already has an order }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/payments/webhook:
+    post:
+      summary: Signed mock-payment callback; bearer auth is replaced by HMAC verification
+      security: []
+      parameters:
+        - in: header
+          name: X-Signature
+          required: true
+          description: "t=<unix seconds>,v1=<hex HMAC-SHA256(secret, '<t>.<raw body>')>"
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_id, order_id, status]
+              properties:
+                event_id: { type: string, format: uuid }
+                order_id: { type: string, format: uuid }
+                status: { type: string, enum: [PAID, FAILED] }
+      responses:
+        "200": { description: Callback accepted idempotently }
+        "401": { description: Invalid signature or stale timestamp }
+        "404": { description: Order not found }
+  /api/orders/{id}:
+    get:
+      summary: Read an order belonging to the authenticated user
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Current saga state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "403": { description: Order belongs to another user }
+        "404": { description: Order not found }
+  /api/eval/setup:
+    post:
+      summary: Test-only stock and test-user seed hook
+      description: Returns 404 unless EVAL_ENABLED=true. Seeding resets the selected product inventory.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, product_id, stock, users]
+              properties:
+                store_id: { type: string }
+                product_id: { type: string }
+                stock: { type: integer, minimum: 0 }
+                users: { type: integer, minimum: 1, maximum: 10000 }
+      responses:
+        "200":
+          description: User IDs and signed bearer tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        token: { type: string }
+        "404": { description: Evaluation hooks are disabled }
+  /api/eval/summary/{storeId}/{productId}:
+    get:
+      summary: Test-only invariant view
+      description: Returns stock counters only while EVAL_ENABLED=true.
+      security: []
+      parameters:
+        - in: path
+          name: storeId
+          required: true
+          schema: { type: string }
+        - in: path
+          name: productId
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: stock, reserved, sold, and available totals }
+        "404": { description: Evaluation hooks are disabled or inventory is absent }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: HMAC-signed opaque token
+  schemas:
+    Product:
+      type: object
+      required: [store_id, product_id, stock, reserved, sold, available, updated_at]
+      properties:
+        store_id: { type: string }
+        product_id: { type: string }
+        stock: { type: integer }
+        reserved: { type: integer }
+        sold: { type: integer }
+        available: { type: integer }
+        updated_at: { type: string, format: date-time }
+    Order:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING_PAYMENT, CONFIRMED, CANCELLED] }
+        cancel_reason: { type: string, nullable: true }
+  responses:
+    Unauthorized:
+      description: Missing or invalid bearer token

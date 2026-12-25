@@ -1,0 +1,231 @@
+name: blinkut-flash-sale
+
+x-app: &app
+  image: blinkut/flash-sale:local
+  build:
+    context: .
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  mem_limit: 768m
+  environment: &app-env
+    DATABASE_URL: jdbc:postgresql://postgres:5432/blinkut
+    DATABASE_USER: blinkut
+    DATABASE_PASSWORD: ${DATABASE_PASSWORD:-blinkut-local-change-me}
+    KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    REDIS_HOST: redis
+    SERVICE_AUTH_TOKEN: ${SERVICE_AUTH_TOKEN:-local-service-token-change-me}
+    CLIENT_TOKEN_SECRET: ${CLIENT_TOKEN_SECRET:-local-client-secret-change-me}
+    PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-replace-with-a-local-webhook-signing-secret}
+    INVENTORY_URL: http://inventory-service:8080
+    CHECKOUT_URL: http://checkout-service:8080
+    CATALOG_URL: http://catalog-service:8080
+    GATEWAY_URL: http://api-gateway:8080
+    EVENT_TOPIC: blinkut.events.v1
+    EVAL_ENABLED: ${EVAL_ENABLED:-false}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redpanda:
+      condition: service_healthy
+    event-topic-init:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness >/dev/null || exit 1"]
+    interval: 10s
+    timeout: 3s
+    retries: 15
+    start_period: 30s
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: blinkut
+      POSTGRES_USER: blinkut
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-blinkut-local-change-me}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blinkut -d blinkut"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redpanda:
+    image: redpandadata/redpanda:v24.3.7
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --memory
+      - "1G"
+      - --reserve-memory
+      - "0M"
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
+      - --set
+      - redpanda.auto_create_topics_enabled=true
+    ports:
+      - "19092:19092"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  event-topic-init:
+    image: redpandadata/redpanda:v24.3.7
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        rpk -X brokers=redpanda:9092 topic describe blinkut.events.v1 >/dev/null 2>&1 ||
+        rpk -X brokers=redpanda:9092 topic create blinkut.events.v1 --partitions 64 --replicas 1;
+        rpk -X brokers=redpanda:9092 topic describe blinkut.events.v1.dlq >/dev/null 2>&1 ||
+        rpk -X brokers=redpanda:9092 topic create blinkut.events.v1.dlq --partitions 64 --replicas 1
+    restart: "no"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 20
+
+  inventory-service:
+    <<: *app
+    environment:
+      <<: *app-env
+      APP_ROLE: inventory
+      OUTBOX_ENABLED: "true"
+      DB_POOL_SIZE: "24"
+      KAFKA_LISTENER_CONCURRENCY: "4"
+
+  checkout-service:
+    <<: *app
+    environment:
+      <<: *app-env
+      APP_ROLE: checkout
+      OUTBOX_ENABLED: "true"
+      DB_POOL_SIZE: "12"
+      PAYMENT_TIMEOUT_SECONDS: ${PAYMENT_TIMEOUT_SECONDS:-90}
+
+  catalog-service:
+    <<: *app
+    environment:
+      <<: *app-env
+      APP_ROLE: catalog
+      DB_POOL_SIZE: "6"
+      KAFKA_LISTENER_CONCURRENCY: "8"
+
+  notification-worker:
+    <<: *app
+    environment:
+      <<: *app-env
+      APP_ROLE: notification
+      DB_POOL_SIZE: "4"
+      KAFKA_LISTENER_CONCURRENCY: "4"
+
+  payment-provider:
+    <<: *app
+    environment:
+      <<: *app-env
+      APP_ROLE: payment
+      DB_POOL_SIZE: "10"
+      KAFKA_LISTENER_CONCURRENCY: "8"
+      PAYMENT_DELAY_MS: ${PAYMENT_DELAY_MS:-1500}
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0.08}
+
+  ops-mcp:
+    <<: *app
+    environment:
+      <<: *app-env
+      APP_ROLE: ops
+      PROMETHEUS_URL: http://prometheus:9090
+      DB_POOL_SIZE: "2"
+    ports:
+      - "8086:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      event-topic-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+
+  api-gateway:
+    <<: *app
+    environment:
+      <<: *app-env
+      APP_ROLE: gateway
+      RATE_LIMIT_PER_SECOND: ${RATE_LIMIT_PER_SECOND:-3500}
+      WAITING_ROOM_LIMIT: ${WAITING_ROOM_LIMIT:-10000}
+      DB_POOL_SIZE: "4"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      event-topic-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+      checkout-service:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-change-this-password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./observability/grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./observability/dashboard.json:/var/lib/grafana/dashboards/blinkut.json:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  postgres-data:
+  redpanda-data:
+  redis-data:
+  prometheus-data:
+  grafana-data:

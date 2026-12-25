@@ -1,0 +1,110 @@
+image:
+  repository: blinkut/flash-sale
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+
+config:
+  databaseUrl: jdbc:postgresql://postgres:5432/blinkut
+  databaseUser: blinkut
+  kafkaBootstrapServers: redpanda:9092
+  redisHost: redis
+  eventTopic: blinkut.events.v1
+  prometheusUrl: http://prometheus:9090
+  evalEnabled: "false"
+  paymentTimeoutSeconds: "90"
+  paymentDelayMs: "1500"
+  paymentFailureRate: "0.08"
+  rateLimitPerSecond: "3500"
+  waitingRoomLimit: "10000"
+  writeMaxInflight: "150"
+
+# Override with external secret manager / --set-string in production.
+secrets:
+  databasePassword: change-me
+  serviceAuthToken: change-me
+  clientTokenSecret: change-me
+  paymentWebhookSecret: replace-with-a-local-webhook-signing-secret
+
+services:
+  api-gateway:
+    role: gateway
+    replicas: 2
+    dbPoolSize: "4"
+    outboxEnabled: "false"
+    servicePort: 8080
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+  inventory-service:
+    role: inventory
+    replicas: 1
+    dbPoolSize: "24"
+    outboxEnabled: "true"
+    servicePort: 8080
+    hpa:
+      enabled: false
+  checkout-service:
+    role: checkout
+    replicas: 2
+    dbPoolSize: "12"
+    outboxEnabled: "true"
+    servicePort: 8080
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+  catalog-service:
+    role: catalog
+    replicas: 2
+    dbPoolSize: "6"
+    outboxEnabled: "false"
+    servicePort: 8080
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+  notification-worker:
+    role: notification
+    replicas: 1
+    dbPoolSize: "4"
+    outboxEnabled: "false"
+    servicePort: 8080
+    hpa:
+      enabled: false
+  payment-provider:
+    role: payment
+    replicas: 1
+    dbPoolSize: "10"
+    outboxEnabled: "false"
+    servicePort: 8080
+    hpa:
+      enabled: false
+  ops-mcp:
+    role: ops
+    replicas: 1
+    dbPoolSize: "2"
+    outboxEnabled: "false"
+    servicePort: 8080
+    hpa:
+      enabled: false
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 384Mi
+  limits:
+    cpu: "1"
+    memory: 768Mi
+
+ingress:
+  enabled: false
+  className: nginx
+  host: blinkut.example.com
+  tlsSecretName: ""
