@@ -153,8 +153,4 @@ uniquely associated with orders.
 
 ## Deployment status
 
-The repository includes Docker Compose and Helm resources. OCI has not yet been
-deployed or validated. Before deployment, configure strong unique secrets,
-disable evaluation hooks unless the evaluation requires them, provision
-persistent database/broker storage, and verify health, ingress, monitoring,
-backup, and recovery behavior in the target OCI environment.
+The application is deployed on an OCI VPS using Docker Compose and Nginx with HTTPS. The health endpoint and end-to-end reservation-to-confirmation flow have been verified. This is a single-host evaluation deployment, not a highly available multi-zone production deployment. Capacity, recovery, and certificate renewal should be validated separately.
