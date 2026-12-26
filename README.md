@@ -212,7 +212,6 @@ in-memory mock is not a substitute for that database race.
 | MCP operations tool, Prometheus and Grafana | Implemented; MCP `tools/list` returns `analyze_checkout_spike`, Prometheus and Grafana health endpoints respond |
 | Docker Compose local environment | All application and infrastructure services start healthy locally |
 | Helm deployment templates | Present; OCI deployment and cloud-specific configuration not yet performed |
-| Public live URL / incognito access | Not deployed or verified |
 | Load and chaos evaluation | Scripts are present; run against a healthy stack before reporting results |
 
 ## AI usage log
